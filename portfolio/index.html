@@ -394,7 +394,10 @@ a{color:inherit;text-decoration:none}
   var N = cards.length, idx = 0;
   function layout(){
     var w = cards[0].offsetWidth, gap = parseFloat(getComputedStyle(track).columnGap) || 24;
-    var x = car.clientWidth / 2 - (idx * (w + gap) + w / 2);
+    var pad = window.innerWidth &lt;= 760 ? 20 : 48;
+    var x = pad - idx * (w + gap);
+    var minX = car.clientWidth - pad - (N * w + (N - 1) * gap);
+    if (minX &lt; pad) x = Math.max(x, minX); else x = pad;
     track.style.transform = &#x27;translate3d(&#x27; + x + &#x27;px,0,0)&#x27;;
     cards.forEach(function(c, i){ c.classList.toggle(&#x27;on&#x27;, i === idx); c.setAttribute(&#x27;tabindex&#x27;, i === idx ? &#x27;0&#x27; : &#x27;-1&#x27;); c.setAttribute(&#x27;aria-hidden&#x27;, i === idx ? &#x27;false&#x27; : &#x27;true&#x27;); });
     prev.disabled = idx === 0; next.disabled = idx === N - 1;
@@ -432,8 +435,13 @@ a{color:inherit;text-decoration:none}
     if (e.key === &#x27;ArrowRight&#x27; || e.key === &#x27;ArrowDown&#x27;) { go(idx + 1); }
     if (e.key === &#x27;ArrowLeft&#x27; || e.key === &#x27;ArrowUp&#x27;) { go(idx - 1); }
   });
+  function fromHash(){
+    var m = /^#c(\d+)$/.exec(location.hash);
+    if (m) go(+m[1]);
+  }
+  window.addEventListener(&#x27;hashchange&#x27;, fromHash);
   window.addEventListener(&#x27;resize&#x27;, layout);
-  track.style.transition = &#x27;none&#x27;; layout();
+  track.style.transition = &#x27;none&#x27;; fromHash(); layout();
   requestAnimationFrame(function(){ requestAnimationFrame(function(){ track.style.transition = &#x27;&#x27;; }); });
   if (document.fonts &amp;&amp; document.fonts.ready) document.fonts.ready.then(layout);
 })();
@@ -712,6 +720,9 @@ a{color:inherit;text-decoration:none}
 /* Right: light detail */
 .light{position:relative;flex:1 1 auto;background:#EFEFEF;color:#111;padding:0 5vw 4vh 4.4vw;display:flex;flex-direction:column}
 .nav{display:flex;justify-content:flex-end;gap:26px;margin-top:3.6vh;font-size:13px;color:#444}
+.back{position:absolute;left:calc(4.4vw - 10px);top:calc(3.6vh - 12px);display:inline-flex;align-items:center;gap:12px;padding:10px;font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:#111;transition:color .2s,transform .2s}
+.back:hover{color:#FF4655;transform:translateX(-4px)}
+.back:focus-visible{outline:2px solid #FF4655;outline-offset:2px}
 .nav a:hover{color:#FF4655}
 .nav a.on{color:#111;border-bottom:1px solid #FF4655;padding-bottom:3px}
 .stage{position:relative;flex:1;min-height:0}
@@ -749,6 +760,7 @@ a{color:inherit;text-decoration:none}
   .row{padding:14px 0 14px 12px}
   .row.on{padding-left:18px}
   .light{flex:none;padding:28px 20px 48px;position:static}
+  .back{position:static;margin:-10px 0 8px -10px;align-self:flex-start}
   .nav{position:absolute;top:18px;right:20px;margin:0;flex-wrap:wrap;justify-content:flex-end;gap:6px 14px;max-width:58%;font-size:11px;color:#CFCFCF;z-index:3}
   .nav a.on{color:#fff}
   .panel{position:static;transform:none!important;display:none;opacity:1;visibility:visible}
@@ -779,6 +791,7 @@ a{color:inherit;text-decoration:none}
   &lt;/section&gt;
 
   &lt;section class=&quot;light&quot;&gt;
+    &lt;a class=&quot;back&quot; id=&quot;back&quot; href=&quot;work.html&quot; aria-label=&quot;Back to My works&quot;&gt;&lt;svg width=&quot;40&quot; height=&quot;20&quot; viewBox=&quot;0 0 40 20&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;1.2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M39 10H2M10 2 2 10l8 8&quot;/&gt;&lt;/svg&gt;&lt;span&gt;My works&lt;/span&gt;&lt;/a&gt;
     &lt;nav class=&quot;nav&quot; aria-label=&quot;Main&quot;&gt;
       &lt;a href=&quot;index.html&quot;&gt;Home&lt;/a&gt;
       &lt;a href=&quot;about.html&quot;&gt;About me&lt;/a&gt;
@@ -862,6 +875,7 @@ a{color:inherit;text-decoration:none}
   var phone = function(){ return window.innerWidth &lt;= 900; };
   function pick(i, scroll){
     rows.forEach(function(r, k){ r.classList.toggle(&#x27;on&#x27;, k === i); });
+    document.getElementById(&#x27;back&#x27;).setAttribute(&#x27;href&#x27;, &#x27;work.html#c&#x27; + i);
     panels.forEach(function(p, k){ p.classList.toggle(&#x27;on&#x27;, k === i); p.setAttribute(&#x27;aria-hidden&#x27;, k === i ? &#x27;false&#x27; : &#x27;true&#x27;); });
     if (scroll &amp;&amp; phone()) document.getElementById(&#x27;stage&#x27;).scrollIntoView({behavior: &#x27;smooth&#x27;, block: &#x27;start&#x27;});
   }
