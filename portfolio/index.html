@@ -9,6 +9,16 @@
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#0B0B0B}
 .screen{position:fixed;inset:0;width:100%;height:100%;border:0;display:block;background:transparent;visibility:hidden;will-change:transform;transform-origin:50% 50%}
+.deck-rail{position:fixed;right:22px;top:50%;z-index:11;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none;mix-blend-mode:difference;color:#fff;font-family:Montserrat,"Helvetica Neue",Helvetica,Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums}
+.deck-rail i{position:relative;display:block;width:1px;height:110px;background:rgba(255,255,255,.35)}
+.deck-rail b{position:absolute;left:-.5px;top:0;width:2px;height:100%;background:#fff;transform-origin:50% 0;transform:scaleY(0)}
+.deck-hint{position:fixed;left:50%;bottom:26px;z-index:11;transform:translate(-50%,12px);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;color:#BDBDBD;font-family:Montserrat,"Helvetica Neue",Helvetica,Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:.3em;text-transform:uppercase;opacity:0;transition:opacity .5s,transform .5s}
+.deck-hint.on{opacity:1;transform:translate(-50%,0)}
+.deck-hint i{position:relative;display:block;width:1px;height:34px;background:rgba(255,255,255,.25);overflow:hidden}
+.deck-hint i::after{content:"";position:absolute;left:0;top:-40%;width:1px;height:40%;background:#FF4655;animation:deck-drip 1.6s cubic-bezier(.6,0,.3,1) infinite}
+@keyframes deck-drip{to{top:100%}}
+@media (max-width:900px){.deck-rail{right:6px;gap:6px;font-size:9px}.deck-rail i{height:70px}.deck-hint{bottom:14px}}
+@media (prefers-reduced-motion:reduce){.deck-hint i::after{animation:none}}
 .deck-word{position:fixed;left:50%;top:50%;z-index:10;visibility:hidden;pointer-events:none;white-space:nowrap;font-family:Montserrat,"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:700;font-size:min(24vw,40vh);letter-spacing:.04em;line-height:1;color:transparent;-webkit-text-stroke:1.5px #fff;mix-blend-mode:difference;will-change:transform}
 </style>
 </head>
@@ -920,6 +930,15 @@ a{color:inherit;text-decoration:none}
   var screens = ORDER.map(function(k, i){ AT[k] = i; return document.getElementById('s-' + k); });
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var word = document.createElement('div'); word.className = 'deck-word'; word.setAttribute('aria-hidden', 'true'); document.body.appendChild(word);
+  // Where am I: a thin line on the right that fills as you move through the sections
+  var rail = document.createElement('div'); rail.className = 'deck-rail'; rail.setAttribute('aria-hidden', 'true');
+  rail.innerHTML = '<span class="n">01</span><i><b></b></i><span>0' + N + '</span>';
+  document.body.appendChild(rail);
+  var railN = rail.querySelector('.n'), railFill = rail.querySelector('b');
+  var hint = document.createElement('div'); hint.className = 'deck-hint'; hint.setAttribute('aria-hidden', 'true');
+  hint.innerHTML = '<span>Scroll</span><i></i>';
+  document.body.appendChild(hint);
+  setTimeout(function(){ if (!scrolled) hint.classList.add('on'); }, 2200);
 
   // What moves on each page, and how
   var PIECES = {
@@ -973,6 +992,7 @@ a{color:inherit;text-decoration:none}
   // tgt is where the scroll wants to be; pos glides after it, so stopping the scroll stops the motion.
   var pos = start0, tgt = start0, tau = .12, pair = -1, prevPos = start0, settledAt = start0;
   var running = false, last = 0, intro = null;
+  var auto = false, autoBack = false, lastDir = 1, lastAbs = 0, lockUntil = 0, gestBase = null, quietT = 0, scrolled = start0 !== 0;
   function parse(h){
     h = (h || '').replace(/^#/, '');
     var parts = h.split('/');
@@ -1141,8 +1161,8 @@ a{color:inherit;text-decoration:none}
     var d = doc(i), P = d && d.__dk; if (!P) return;
     var w = win(i), W = w.innerWidth, H = w.innerHeight, a;
     if (mode === 'rest') { a = {l: 0, s: 0, p: 0, b: 0, g: 0}; }
-    else if (mode === 'out') { a = {l: seg(c, 0, .5), s: seg(c, 0, .45), p: seg(c, .05, .55), b: seg(c, 0, .5), g: seg(c, .3, .62)}; }
-    else { a = {g: 1 - seg(c, .38, .7), p: 1 - seg(c, .45, .9), b: 1 - seg(c, .5, .95), l: 1 - seg(c, .55, 1), s: 1 - seg(c, .58, 1)}; }
+    else if (mode === 'out') { a = {l: seg(c, 0, .44), s: seg(c, 0, .4), p: seg(c, .02, .46), b: seg(c, 0, .44), g: seg(c, .26, .5)}; }
+    else { a = {g: 1 - seg(c, .5, .72), p: 1 - seg(c, .52, .9), b: 1 - seg(c, .55, .95), l: 1 - seg(c, .58, 1), s: 1 - seg(c, .6, 1)}; }
     var m = mode === 'rest' ? 'in' : mode;
     letters(P.letters, a.l, m, W, H);
     P.scramble.forEach(function(r){ scramble(r, a.s, m); });
@@ -1182,6 +1202,9 @@ a{color:inherit;text-decoration:none}
   }
   function render(){
     var k = Math.floor(pos), c = pos - k;
+    railFill.style.transform = 'scaleY(' + (pos / (N - 1)).toFixed(4) + ')';
+    railN.textContent = '0' + (Math.round(pos) + 1);
+    if (scrolled) hint.classList.remove('on');
     if (c < 1e-5 || k >= N - 1) {
       if (pair >= 0) endPair();
       var b = Math.round(pos);
@@ -1221,6 +1244,9 @@ a{color:inherit;text-decoration:none}
       if (k >= 1 || !settled()) { if (d && d.__dk && k < 1) pose(intro.i, 'rest'); intro = null; }
     }
     render();
+    if (settled() && auto) { if (!autoBack) { lockUntil = performance.now() + 260; lastAbs = Infinity; } auto = false; autoBack = false; }
+    // A long scroll landed on the next section: brief hold, then a continuing scroll moves on again
+    if (settled() && gestBase !== null && base() !== gestBase) { gestBase = null; clearTimeout(quietT); lockUntil = performance.now() + 260; lastAbs = Infinity; }
     if (settled() && base() !== settledAt) arrive();
     if (pos !== tgt || intro) requestAnimationFrame(step); else running = false;
   }
@@ -1238,7 +1264,8 @@ a{color:inherit;text-decoration:none}
     var j = AT[key];
     if (sub) { try { win(j).location.hash = sub; } catch (e) {} }
     if (tgt === j) return;
-    tgt = j; tau = .22; kick();
+    clearTimeout(quietT); gestBase = null;
+    tgt = j; tau = .22; auto = true; kick();
   }
   window.addEventListener('hashchange', function(){ var r = parse(location.hash); go(r.key, r.sub); });
 
@@ -1278,10 +1305,45 @@ a{color:inherit;text-decoration:none}
     if (e.deckConsumed) return;
     var dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1);
     if (!dy || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-    if (!owns(i, dy > 0 ? 1 : -1)) return;
+    var now = performance.now(), dir = dy > 0 ? 1 : -1;
+    // Easing back after a short scroll: a new scroll picks up from here instead of being lost
+    if (auto && autoBack && owns(i, dir)) { auto = false; autoBack = false; lockUntil = 0; tgt = pos; }
+    if (auto || now < lockUntil) {
+      // Finishing a section, or the trackpad is still coasting after one landed: hold still
+      if (auto || owns(i, dir)) {
+        e.preventDefault();
+        // Trackpad momentum fades out (smaller and smaller steps): keep holding while it does.
+        // A fresh, deliberate scroll is not held back.
+        var a = Math.abs(dy);
+        if (auto || a < lastAbs || a < 40) lockUntil = Math.max(lockUntil, now + 200);
+        lastAbs = a;
+      }
+      return;
+    }
+    if (!owns(i, dir)) return;
     e.preventDefault();
-    tgt = limit(tgt, tgt + dy / (window.innerHeight * 1.4));
-    tau = .12; kick();
+    drive(tgt + dy / (window.innerHeight * .9), .1);
+    clearTimeout(quietT); quietT = setTimeout(release, 220);
+  }
+  // Follow the input live, but never more than one section away from where the gesture began
+  function drive(next, t){
+    if (gestBase === null) gestBase = Math.round(pos);
+    if (next !== tgt) lastDir = next > tgt ? 1 : -1;
+    next = limit(tgt, next);
+    tgt = Math.max(gestBase - 1, Math.min(gestBase + 1, next));
+    tau = t; scrolled = true; kick();
+  }
+  // When the scroll stops: once you are a fifth of the way in the direction you were scrolling,
+  // it finishes the trip for you; a smaller nudge eases back to where you were
+  function release(toward){
+    var from = gestBase;
+    gestBase = null;
+    if (Math.abs(tgt - Math.round(tgt)) < 1e-6) { tgt = Math.round(tgt); return; }
+    var k = Math.floor(tgt), c = tgt - k;
+    var d = toward || lastDir;
+    tgt = d > 0 ? (c >= .2 ? k + 1 : k) : (c <= .8 ? k : k + 1);
+    autoBack = tgt === from;
+    tau = .2; auto = true; kick();
   }
 
   var touch = null;
@@ -1294,21 +1356,20 @@ a{color:inherit;text-decoration:none}
     var x = e.touches[0].clientX, y = e.touches[0].clientY, dx = x - touch.x, dy = touch.y - y;
     if (touch.on === null) {
       if (Math.abs(dy) < 10 && Math.abs(dx) < 10) return;
-      if (Math.abs(dy) <= Math.abs(dx) || !owns(i, dy > 0 ? 1 : -1)) { touch.on = false; return; }
+      if (auto && autoBack) { auto = false; autoBack = false; tgt = pos; }
+      if (Math.abs(dy) <= Math.abs(dx) || auto || !owns(i, dy > 0 ? 1 : -1)) { touch.on = false; return; }
       touch.on = true; touch.y = y; touch.from = tgt; touch.v = 0; touch.lt = performance.now(); touch.last = 0; dy = 0;
     }
     if (!touch.on) return;
     e.preventDefault();
     var now = performance.now();
     touch.v = (dy - touch.last) / Math.max(1, now - touch.lt); touch.last = dy; touch.lt = now;
-    tgt = limit(tgt, touch.from + dy / (window.innerHeight * .9));
-    tau = .05; kick();
+    drive(touch.from + dy / (window.innerHeight * .9), .05);
   }
   function onTouchEnd(){
     if (touch && touch.on) {
-      // a little glide after a flick, then it stays wherever it stops
-      tgt = limit(tgt, tgt + (touch.v || 0) * 160 / (window.innerHeight * .9));
-      tau = .18; kick();
+      var v = touch.v || 0;
+      release(Math.abs(v) > .35 ? (v > 0 ? 1 : -1) : 0);
     }
     touch = null;
   }
@@ -1365,7 +1426,8 @@ a{color:inherit;text-decoration:none}
     d.addEventListener('keydown', function(e){
       var dir = e.key === 'PageDown' ? 1 : e.key === 'PageUp' ? -1 : 0;
       if (!dir || !owns(i, dir)) return;
-      e.preventDefault(); tgt = Math.max(0, Math.min(N - 1, Math.round(tgt) + dir)); tau = .22; kick();
+      if (auto) return;
+      e.preventDefault(); tgt = Math.max(0, Math.min(N - 1, Math.round(tgt) + dir)); tau = .22; auto = true; scrolled = true; kick();
     });
     var pend = false;
     w.addEventListener('scroll', function(){
