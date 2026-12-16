@@ -6,8 +6,8 @@
 <title>Sahil Sachdeva · Agentic AI Solution Architect</title>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#050505}
-.screen{position:fixed;inset:0;width:100%;height:100%;border:0;display:block;background:#050505;opacity:0;visibility:hidden;transition:opacity .55s ease,visibility 0s .55s}
-.screen.on{opacity:1;visibility:visible;transition:opacity .55s ease}
+.screen{position:fixed;inset:0;width:100%;height:100%;border:0;display:block;background:#050505;visibility:hidden;will-change:transform;transform-origin:50% 50%;box-shadow:0 -30px 70px rgba(0,0,0,.45)}
+.deck-shade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:1}
 </style>
 </head>
 <body>
@@ -416,9 +416,16 @@ a{color:inherit;text-decoration:none}
   });
   // Scrolling (mouse wheel or trackpad) moves the carousel one project at a time
   var acc = 0, locked = false;
+  // At the first or last project, the scroll is handed to the page so the next page can come in
+  var lastUse = 0;
+  window.__deckEdge = function(dir){ return dir &gt; 0 ? idx === N - 1 : idx === 0; };
+  function active(){ return !window.__deckIdle || window.__deckIdle(); }
   window.addEventListener(&#x27;wheel&#x27;, function(e){
-    e.preventDefault();
+    if (!active()) return;
     var d = Math.abs(e.deltaX) &gt; Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    var now = Date.now();
+    if (d &amp;&amp; window.__deckEdge(d &gt; 0 ? 1 : -1) &amp;&amp; !locked &amp;&amp; now - lastUse &gt; 200) return;
+    e.preventDefault(); e.deckConsumed = true; lastUse = now;
     if (locked) return;
     acc += d;
     if (Math.abs(acc) &gt; 40) {
@@ -431,7 +438,7 @@ a{color:inherit;text-decoration:none}
   var sx = null, sy = null;
   car.addEventListener(&#x27;touchstart&#x27;, function(e){ sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, {passive: true});
   car.addEventListener(&#x27;touchend&#x27;, function(e){
-    if (sx === null) return;
+    if (sx === null || !active()) return;
     var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
     if (Math.abs(dx) &gt; 40 &amp;&amp; Math.abs(dx) &gt; Math.abs(dy)) go(idx + (dx &lt; 0 ? 1 : -1));
     else if (Math.abs(dy) &gt; 40) go(idx + (dy &lt; 0 ? 1 : -1));
@@ -903,38 +910,233 @@ a{color:inherit;text-decoration:none}
 "></iframe>
 <script>
 (function(){
+  // Screens in scroll order. Contact is a mailto link, so it is not a screen.
+  var ORDER = ['home', 'about', 'certifications', 'work', 'experience'];
   var FILES = {'index.html':'home','about.html':'about','work.html':'work','certifications.html':'certifications','experience.html':'experience'};
-  var screens = {};
-  Array.prototype.forEach.call(document.querySelectorAll('.screen'), function(f){ screens[f.dataset.key] = f; });
-  var current = null;
+  var N = ORDER.length, AT = {};
+  var screens = ORDER.map(function(k, i){ AT[k] = i; return document.getElementById('s-' + k); });
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var shade = document.createElement('div'); shade.className = 'deck-shade'; document.body.appendChild(shade);
+
+  // How far each piece of a page lags behind (px) while the page moves in or out.
+  // [selector, vertical lag, sideways lag, extra lag per repeated item]
+  var DEPTH = {
+    home: [['.top', 40], ['.name', 210, -160], ['.credits', 130], ['.sign', 280]],
+    about: [['.nav', 40], ['.sig', 70], ['.eyebrow', 130], ['.title', 190], ['.rule', 0, -460], ['.lead', 250], ['.sub', 310], ['.dark .bg', -50], ['.item', 150, 0, 85]],
+    certifications: [['.head', 60], ['.tile', 110, 0, 0], ['.pills', 270], ['.info', 330], ['.dark img', 150], ['.nav', 40]],
+    work: [['.top', 40], ['.title', 120], ['.intro .sub', 170], ['.arr.prev', 90, -160], ['.arr.next', 90, 160], ['.card', 170, 0, 75], ['.side img', -50]],
+    experience: [['.head', 60], ['.list .cap', 100], ['.row', 120, 0, 38], ['.back', 90], ['.nav', 40], ['.pco', 120], ['.pname', 170], ['.psum', 220], ['.lbl', 250], ['.built li', 260, 0, 30], ['.stack', 330], ['.impact', 370]]
+  };
+  var CSS = '[data-sd]{translate:calc(var(--a,0) * var(--sx,0) * 1px) calc(var(--d,0) * var(--sd,0) * 1px + var(--sr,0) * 1px)}' +
+            '.dark .bg,.side img{scale:1.12}';
+
+  var cur = AT[parse(location.hash).key], other = -1, off = 0, tgt = 0, tau = .15;
+  var scrubbing = false, running = false, last = 0, lockUntil = 0, settle = 0;
+  var intro = null; // {i, t0}
 
   function parse(h){
     h = (h || '').replace(/^#/, '');
     var parts = h.split('/');
-    var key = screens[parts[0]] ? parts[0] : 'home';
-    return {key: key, sub: parts[1] || ''};
+    return {key: AT[parts[0]] !== undefined ? parts[0] : 'home', sub: parts[1] || ''};
   }
-  function show(key, sub){
-    var f = screens[key];
-    Object.keys(screens).forEach(function(k){ screens[k].classList.toggle('on', k === key); });
-    document.title = f.title;
-    if (sub) { try { f.contentWindow.location.hash = sub; } catch (e) {} }
-    current = key;
-    setTimeout(function(){ try { f.contentWindow.focus(); } catch (e) {} }, 60);
-  }
-  function go(key, sub){
-    var h = '#' + key + (sub ? '/' + sub : '');
-    if (location.hash !== h) location.hash = h; else show(key, sub);
-  }
-  window.addEventListener('hashchange', function(){ var r = parse(location.hash); show(r.key, r.sub); });
+  function win(i){ try { return screens[i].contentWindow; } catch (e) { return null; } }
+  function doc(i){ try { return screens[i].contentDocument; } catch (e) { return null; } }
 
-  // Links inside each screen switch screens instead of loading files
-  function wire(f){
-    var doc;
-    try { doc = f.contentDocument; } catch (e) { return; }
-    if (!doc || doc.__wired) return;
-    doc.__wired = true;
-    doc.addEventListener('click', function(e){
+  // ---- drawing -------------------------------------------------------------
+  function setT(f, y, s){ f.style.transform = 'translate3d(0,' + y.toFixed(1) + 'px,0)' + (s !== 1 ? ' scale(' + s.toFixed(4) + ')' : ''); }
+  function setD(i, v){
+    if (reduce) return;
+    var d = doc(i); if (!d || !d.documentElement) return;
+    d.documentElement.style.setProperty('--d', v.toFixed(4));
+    d.documentElement.style.setProperty('--a', Math.abs(v).toFixed(4));
+  }
+  function render(){
+    var H = window.innerHeight;
+    screens.forEach(function(f, i){
+      f.style.zIndex = 2 + i * 2;
+      f.style.visibility = (i === cur || i === other) ? 'visible' : 'hidden';
+      if (i !== cur && i !== other) f.style.transform = '';
+    });
+    if (other < 0) {
+      setT(screens[cur], 0, 1); shade.style.opacity = 0;
+      if (!intro) setD(cur, 0);
+      return;
+    }
+    // The later page always sits on top: it slides up over the earlier one,
+    // which drifts up a little, shrinks and darkens underneath.
+    var hi = Math.max(cur, other), lo = Math.min(cur, other);
+    var c = other > cur ? Math.abs(off) : 1 - Math.abs(off); // 1 = later page fully in place
+    setT(screens[hi], (1 - c) * H, 1);
+    setT(screens[lo], -c * H * .32, 1 - c * .06);
+    shade.style.zIndex = 3 + lo * 2;
+    shade.style.opacity = (c * .65).toFixed(3);
+    setD(hi, 1 - c);
+    setD(lo, -c);
+  }
+
+  // ---- motion loop ---------------------------------------------------------
+  function kick(){ if (!running) { running = true; last = performance.now(); requestAnimationFrame(step); } }
+  function step(t){
+    var dt = Math.min(64, t - last) / 1000; last = t;
+    if (other >= 0) {
+      if (reduce && !scrubbing) off = tgt;
+      off += (tgt - off) * (1 - Math.exp(-dt / tau));
+      if (Math.abs(tgt - off) < .003) off = tgt;
+    }
+    if (intro) {
+      var k = Math.min(1, (t - intro.t0) / 1300), e = 1 - Math.pow(1 - k, 3);
+      setD(intro.i, 1 - e);
+      if (k >= 1) intro = null;
+    }
+    render();
+    var moving = other >= 0 && (scrubbing || off !== tgt);
+    if (other >= 0 && !moving) {
+      if (Math.abs(off) === 1) arrive();
+      else if (off === 0) { other = -1; render(); }
+    }
+    if (moving || intro) requestAnimationFrame(step); else running = false;
+  }
+
+  function start(j){
+    other = j; off = 0; tgt = 0;
+    // Coming back up shows the bottom of the earlier page; going down shows the top
+    try { var se = doc(j).scrollingElement; se.scrollTop = j < cur ? se.scrollHeight : 0; } catch (e) {}
+    updSR(j);
+  }
+  function commit(){ scrubbing = false; tgt = other > cur ? 1 : -1; tau = .15; kick(); }
+  function cancel(){ scrubbing = false; tgt = 0; tau = .12; kick(); }
+  function arrive(){
+    cur = other; other = -1; off = tgt = 0;
+    render();
+    var key = ORDER[cur];
+    if (parse(location.hash).key !== key) history.pushState(null, '', '#' + key);
+    document.title = screens[cur].title;
+    lockUntil = Math.max(lockUntil, performance.now() + 250);
+    setTimeout(function(){ try { win(cur).focus(); } catch (e) {} }, 30);
+  }
+  function idle(i){ return function(){ return i === cur && other < 0; }; }
+
+  // Jump straight to a page (menu links, back/forward buttons)
+  function go(key, sub){
+    var j = AT[key];
+    if (sub) { try { win(j).location.hash = sub; } catch (e) {} }
+    if (j === cur && other < 0) return;
+    if (other >= 0) { if (Math.abs(off) > .5) cur = other; other = -1; off = tgt = 0; }
+    if (j === cur) { render(); return; }
+    start(j); commit();
+  }
+  window.addEventListener('hashchange', function(){ var r = parse(location.hash); go(r.key, r.sub); });
+
+  // ---- input ---------------------------------------------------------------
+  function canScroll(i, dir){
+    var w = win(i), d = doc(i); if (!w || !d) return false;
+    var se = d.scrollingElement; if (!se) return false;
+    var cs = w.getComputedStyle(d.body), hs = w.getComputedStyle(d.documentElement);
+    if (cs.overflowY === 'hidden' || hs.overflowY === 'hidden') return false;
+    var max = se.scrollHeight - w.innerHeight;
+    if (max <= 2) return false;
+    return dir > 0 ? se.scrollTop < max - 2 : se.scrollTop > 2;
+  }
+  function blocked(i, dir){
+    var w = win(i);
+    return canScroll(i, dir) || (w && w.__deckEdge && !w.__deckEdge(dir));
+  }
+  function clampT(v){ return other > cur ? Math.max(0, Math.min(1, v)) : Math.max(-1, Math.min(0, v)); }
+
+  function onWheel(e, i){
+    if (e.deckConsumed) return;
+    var dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1);
+    if (!dy || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    var now = performance.now(), dir = dy > 0 ? 1 : -1;
+    // While a page is settling, or the trackpad is still coasting, swallow the scroll
+    if ((other >= 0 && !scrubbing) || now < lockUntil) { e.preventDefault(); lockUntil = Math.max(lockUntil, now + 220); return; }
+    if (!scrubbing) {
+      if (i !== cur) return;
+      var j = cur + dir;
+      if (j < 0 || j >= N || blocked(i, dir)) return;
+      start(j); scrubbing = true;
+    }
+    e.preventDefault();
+    tgt = clampT(tgt + dy / (window.innerHeight * .9));
+    tau = .07; kick();
+    clearTimeout(settle);
+    if (Math.abs(tgt) >= .3) { commit(); lockUntil = now + 220; return; }
+    settle = setTimeout(function(){
+      if (!scrubbing) return;
+      if (Math.abs(tgt) > .06) commit(); else cancel();
+      lockUntil = performance.now() + 220;
+    }, 140);
+  }
+
+  var touch = null;
+  function onTouchStart(e){
+    if (e.touches.length !== 1) { touch = null; return; }
+    touch = {x: e.touches[0].clientX, y: e.touches[0].clientY, t: performance.now(), on: null};
+  }
+  function onTouchMove(e, i){
+    if (!touch) return;
+    var x = e.touches[0].clientX, y = e.touches[0].clientY, dx = x - touch.x, dy = touch.y - y;
+    if (touch.on === null) {
+      if (Math.abs(dy) < 10 && Math.abs(dx) < 10) return;
+      var dir = dy > 0 ? 1 : -1, j = cur + dir;
+      if (Math.abs(dy) <= Math.abs(dx) || other >= 0 || i !== cur || j < 0 || j >= N || blocked(i, dir)) { touch.on = false; return; }
+      touch.on = true; touch.y = y; touch.t = performance.now(); touch.v = 0; dy = 0;
+      start(j); scrubbing = true;
+    }
+    if (!touch.on) return;
+    e.preventDefault();
+    var now = performance.now();
+    touch.v = (dy - (touch.last || 0)) / Math.max(1, now - (touch.lt || touch.t)); touch.last = dy; touch.lt = now;
+    tgt = off = clampT(dy / window.innerHeight);
+    tau = .05; kick();
+  }
+  function onTouchEnd(){
+    if (!touch || !touch.on) { touch = null; return; }
+    var fling = Math.abs(touch.v || 0) > .4 && (touch.v > 0) === (other > cur);
+    if (Math.abs(off) > .18 || fling) commit(); else cancel();
+    touch = null;
+  }
+
+  // ---- scroll-linked motion inside long pages (mostly phones) ------------
+  function updSR(i){
+    var w = win(i), d = doc(i); if (!w || !d || !d.__deck) return;
+    var H = w.innerHeight, se = d.scrollingElement;
+    var long = se && se.scrollHeight - H > 8 && w.getComputedStyle(d.body).overflowY !== 'hidden' && w.getComputedStyle(d.documentElement).overflowY !== 'hidden';
+    d.__deck.forEach(function(el){
+      var sr = 0;
+      if (long && !reduce) {
+        var top = el.getBoundingClientRect().top - (el.__sr || 0) - (parseFloat(d.documentElement.style.getPropertyValue('--d')) || 0) * (+el.dataset.sd || 0);
+        var v = top - H * .9;
+        sr = v > 0 ? Math.min(v * .32, 150) : 0;
+      }
+      if (sr !== el.__sr) { el.__sr = sr; el.style.setProperty('--sr', sr.toFixed(1)); }
+    });
+  }
+
+  // ---- wiring each screen ------------------------------------------------
+  function setup(f, i){
+    var d, w;
+    try { d = f.contentDocument; w = f.contentWindow; } catch (e) { return; }
+    if (!d || !d.body || d.__wired || d.URL === 'about:blank') return;
+    d.__wired = true;
+    var st = d.createElement('style'); st.textContent = CSS; d.head.appendChild(st);
+    var els = [];
+    (DEPTH[ORDER[i]] || []).forEach(function(r){
+      Array.prototype.forEach.call(d.querySelectorAll(r[0]), function(el, n){
+        var extra = r[3] || 0;
+        if (r[0] === '.tile') extra = 0, el.dataset.sd = 110 + Math.floor(n / 8) * 45 + (n % 8) * 6;
+        else el.dataset.sd = r[1] + extra * n;
+        el.style.setProperty('--sd', el.dataset.sd);
+        el.style.setProperty('--sx', r[2] || 0);
+        el.style.setProperty('--sr', 0);
+        els.push(el);
+      });
+    });
+    d.__deck = els;
+    w.__deckIdle = idle(i);
+
+    // Links inside each screen switch screens instead of loading files
+    d.addEventListener('click', function(e){
       if (e.defaultPrevented) return;
       var a = e.target.closest && e.target.closest('a[href]');
       if (!a) return;
@@ -942,15 +1144,46 @@ a{color:inherit;text-decoration:none}
       if (/^mailto:/i.test(href)) { e.preventDefault(); window.top.location.href = href; return; }
       if (/^https?:/i.test(href)) { e.preventDefault(); window.open(href, '_blank', 'noopener'); return; }
       var m = /^([a-z]+\.html)(?:#(.*))?$/i.exec(href);
-      if (m && FILES[m[1]]) { e.preventDefault(); go(FILES[m[1]], m[2] || ''); }
+      if (m && FILES[m[1]]) {
+        e.preventDefault();
+        var h = '#' + FILES[m[1]] + (m[2] ? '/' + m[2] : '');
+        if (location.hash !== h) location.hash = h; else go(FILES[m[1]], m[2] || '');
+      }
     });
+    w.addEventListener('wheel', function(e){ onWheel(e, i); }, {passive: false});
+    d.addEventListener('touchstart', onTouchStart, {passive: true});
+    d.addEventListener('touchmove', function(e){ onTouchMove(e, i); }, {passive: false});
+    d.addEventListener('touchend', onTouchEnd);
+    d.addEventListener('touchcancel', onTouchEnd);
+    d.addEventListener('keydown', function(e){
+      if (i !== cur || other >= 0) return;
+      var dir = e.key === 'PageDown' ? 1 : e.key === 'PageUp' ? -1 : 0;
+      if (!dir || blocked(i, dir) || !ORDER[cur + dir]) return;
+      e.preventDefault(); go(ORDER[cur + dir]);
+    });
+    var pend = false;
+    w.addEventListener('scroll', function(){
+      if (pend) return; pend = true;
+      requestAnimationFrame(function(){ pend = false; updSR(i); });
+    }, {passive: true});
+    w.addEventListener('resize', function(){ updSR(i); });
+    updSR(i);
+    if (i === cur && !reduce) { setD(i, 1); intro = {i: i, t0: performance.now()}; kick(); }
   }
-  Object.keys(screens).forEach(function(k){
-    var f = screens[k];
-    f.addEventListener('load', function(){ wire(f); if (k === current) { var r = parse(location.hash); if (r.sub) show(r.key, r.sub); } });
-    wire(f);
+  screens.forEach(function(f, i){
+    f.addEventListener('load', function(){
+      setup(f, i);
+      if (i === cur) { var r = parse(location.hash); if (r.sub) { try { f.contentWindow.location.hash = r.sub; } catch (e) {} } }
+    });
+    setup(f, i);
   });
-  var r = parse(location.hash); show(r.key, r.sub);
+  window.addEventListener('resize', render);
+
+  document.title = screens[cur].title;
+  render();
+  var r0 = parse(location.hash);
+  if (r0.sub) { try { win(cur).location.hash = r0.sub; } catch (e) {} }
+  setTimeout(function(){ try { win(cur).focus(); } catch (e) {} }, 60);
 })();
 </script>
 </body>
